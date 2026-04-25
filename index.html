@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Chat Limpo</title>
+    <style>
+        html, body { height: 100%; margin: 0; padding: 0; overflow: hidden; font-family: 'Segoe UI', sans-serif; }
+        
+        /* Tela de Autenticação */
+        #auth-container { 
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%; 
+            background: #075e54; display: flex; justify-content: center; align-items: center; z-index: 100; 
+        }
+        .auth-box { 
+            background: white; padding: 30px; border-radius: 10px; width: 90%; max-width: 350px; 
+            box-shadow: 0 10px 25px rgba(0,0,0,0.2); text-align: center;
+        }
+        .auth-box h2 { color: #075e54; margin-bottom: 20px; }
+        .auth-box input { 
+            width: 100%; padding: 12px; margin: 10px 0; border: 1px solid #ddd; 
+            border-radius: 5px; box-sizing: border-box; outline: none;
+        }
+        .auth-box button { 
+            width: 100%; padding: 12px; background: #075e54; color: white; border: none; 
+            border-radius: 5px; cursor: pointer; font-weight: bold; margin-top: 10px;
+        }
+        .auth-box p { font-size: 14px; margin-top: 15px; cursor: pointer; color: #128c7e; }
+
+        /* Estrutura do Chat */
+        #chat-container { display: none; flex-direction: column; width: 100vw; height: 100vh; background: white; }
+        
+        #header { 
+            background: #075e54; color: white; padding: 10px 20px; 
+            display: flex; justify-content: space-between; align-items: center;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1); z-index: 10;
+        }
+        #logout-btn { background: #128c7e; border: none; color: white; padding: 5px 12px; border-radius: 5px; cursor: pointer; font-size: 13px; }
+
+        #messages-area { 
+            flex: 1; padding: 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; 
+            background-image: url('https://user-images.githubusercontent.com/15075759/28719144-86dc0f70-73b1-11e7-911d-60d70fcded21.png');
+            background-attachment: fixed;
+        }
+
+        /* Estilo das Bolhas de Mensagem sem e-mail */
+        .message { 
+            max-width: 75%; padding: 8px 15px; border-radius: 12px; font-size: 15px; 
+            position: relative; word-wrap: break-word; box-shadow: 0 1px 1px rgba(0,0,0,0.1);
+        }
+        .sent { align-self: flex-end; background: #dcf8c6; border-top-right-radius: 2px; }
+        .received { align-self: flex-start; background: white; border-top-left-radius: 2px; }
+
+        #input-area { display: flex; padding: 15px; background: #f0f0f0; align-items: center; }
+        #message-input { flex: 1; border: none; padding: 12px 20px; border-radius: 25px; outline: none; font-size: 16px; }
+        #send-btn { 
+            background: #075e54; color: white; border: none; width: 45px; height: 45px; 
+            margin-left: 10px; border-radius: 50%; cursor: pointer; font-size: 18px;
+            display: flex; justify-content: center; align-items: center;
+        }
+    </style>
+</head>
+<body>
+
+<div id="auth-container">
+    <div class="auth-box">
+        <h2 id="auth-title">Bem-vindo</h2>
+        <input type="email" id="auth-email" placeholder="E-mail">
+        <input type="password" id="auth-password" placeholder="Senha">
+        <button id="auth-main-btn">Entrar</button>
+        <p id="auth-toggle">Criar uma nova conta</p>
+    </div>
+</div>
+
+<div id="chat-container">
+    <div id="header">
+        <span id="user-display" style="font-size: 14px; opacity: 0.9;"></span>
+        <button id="logout-btn">Sair</button>
+    </div>
+    <div id="messages-area"></div>
+    <form id="input-area">
+        <input type="text" id="message-input" placeholder="Mensagem" autocomplete="off">
+        <button type="submit" id="send-btn">➤</button>
+    </form>
+</div>
+
+<script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+    import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, onAuthStateChanged, signOut } 
+    from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
+    import { getFirestore, collection, addDoc, query, orderBy, onSnapshot, serverTimestamp } 
+    from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+
+    const firebaseConfig = {
+        apiKey: "AIzaSyBqLSCqrdH7V4O6wxBuxCWEpG8UckRRXdM",
+        authDomain: "chat01-e4487.firebaseapp.com",
+        projectId: "chat01-e4487",
+        storageBucket: "chat01-e4487.firebasestorage.app",
+        messagingSenderId: "58325071016",
+        appId: "1:58325071016:web:d84fad65bad6f56ea1be9d"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+    const messagesCol = collection(db, "mensagens");
+
+    let isLoginMode = true;
+
+    document.getElementById('auth-toggle').onclick = () => {
+        isLoginMode = !isLoginMode;
+        document.getElementById('auth-title').innerText = isLoginMode ? "Bem-vindo" : "Criar Conta";
+        document.getElementById('auth-main-btn').innerText = isLoginMode ? "Entrar" : "Cadastrar";
+        document.getElementById('auth-toggle').innerText = isLoginMode ? "Criar uma nova conta" : "Já tenho conta";
+    };
+
+    document.getElementById('auth-main-btn').onclick = async () => {
+        const email = document.getElementById('auth-email').value;
+        const password = document.getElementById('auth-password').value;
+        try {
+            if (isLoginMode) await signInWithEmailAndPassword(auth, email, password);
+            else await createUserWithEmailAndPassword(auth, email, password);
+        } catch (e) { alert("Ops! " + e.message); }
+    };
+
+    onAuthStateChanged(auth, (user) => {
+        if (user) {
+            document.getElementById('auth-container').style.display = 'none';
+            document.getElementById('chat-container').style.display = 'flex';
+            document.getElementById('user-display').innerText = `Logado como: ${user.email}`;
+            escutarMensagens();
+        } else {
+            document.getElementById('auth-container').style.display = 'flex';
+            document.getElementById('chat-container').style.display = 'none';
+        }
+    });
+
+    document.getElementById('logout-btn').onclick = () => signOut(auth);
+
+    function escutarMensagens() {
+        const q = query(messagesCol, orderBy("timestamp", "asc"));
+        onSnapshot(q, (snapshot) => {
+            const area = document.getElementById('messages-area');
+            area.innerHTML = "";
+            snapshot.forEach((doc) => {
+                const data = doc.data();
+                const type = data.senderId === auth.currentUser.uid ? 'sent' : 'received';
+                const msgDiv = document.createElement('div');
+                msgDiv.className = `message ${type}`;
+                // Exibe apenas o texto agora
+                msgDiv.innerText = data.text;
+                area.appendChild(msgDiv);
+            });
+            area.scrollTop = area.scrollHeight;
+        });
+    }
+
+    document.getElementById('input-area').onsubmit = async (e) => {
+        e.preventDefault();
+        const input = document.getElementById('message-input');
+        if (input.value.trim()) {
+            const texto = input.value;
+            input.value = "";
+            await addDoc(messagesCol, {
+                text: texto,
+                senderId: auth.currentUser.uid,
+                timestamp: serverTimestamp()
+            });
+        }
+    };
+</script>
+</body>
+</html>
